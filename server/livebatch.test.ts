@@ -54,10 +54,15 @@ test('a batch window gets the same messages in the same order, several per frame
         fetch(`http://127.0.0.1:${port}/api/tasks/aaaa0001/seen`, { method: 'POST', headers: { 'x-taskdesk': '1', 'content-type': 'application/json' }, body: JSON.stringify({ unread: i % 2 === 0 }) }),
       ),
     );
-    await new Promise((r) => setTimeout(r, 300));
     const live = (frames: unknown[]) => frames.flatMap((f) => (Array.isArray(f) ? f : [f])).filter((m) => (m as { type?: string }).type !== 'hb');
+    // The batch window is short, but a slow CI runner may need longer than a fixed sleep to deliver both streams.
+    const deadline = Date.now() + 10_000;
+    while ((live(plain.frames).length < 6 || live(batch.frames).length < 6) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(live(plain.frames).length >= 6 && live(batch.frames).length >= 6,
+      `timed out waiting for six messages in each stream (plain: ${live(plain.frames).length}, batch: ${live(batch.frames).length})`);
     assert.ok(plain.frames.every((f) => !Array.isArray(f)), 'one message per frame without the query');
-    assert.ok(live(plain.frames).length >= 6);
     assert.deepEqual(live(batch.frames), live(plain.frames), 'the same messages in the same order');
     assert.ok(batch.frames.length < plain.frames.length, 'fewer frames in batches');
     plain.ws.close();
